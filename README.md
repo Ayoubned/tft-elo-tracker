@@ -92,3 +92,50 @@ Authorization: Bearer YOUR_CRON_SECRET
 - Add a sync lock if multiple workflow executions can overlap, plus a persistent sync-status table and richer retry/backoff handling.
 - Set name is seeded as a placeholder; update it in Supabase for the current live TFT set.
 - Riot API response schemas and endpoint availability should be verified against the current Developer Portal when activating the API key.
+
+
+## Pick’ems setup
+
+Pick’ems adds separate email/password accounts. Riot player accounts remain separate; linking one is optional. The feature uses Supabase Auth and the existing server-only service-role client. The service-role key must never be exposed to the browser.
+
+1. In Supabase SQL Editor, run `supabase/migrations/202611270001_add_pickems.sql` after the existing schema and migrations.
+2. Run `supabase/migrations/202611280001_add_pickem_question_suggestions.sql` to enable community question suggestions.
+3. In Vercel, add `NEXT_PUBLIC_SUPABASE_ANON_KEY` using the project's anon/publishable key. Keep `SUPABASE_SERVICE_ROLE_KEY` server-only.
+4. In Supabase Authentication settings, enable Email provider and configure the site URL plus allowed redirect URLs for the deployed app. Email confirmation is recommended.
+5. Redeploy the app. Visit `/pickems` to register, set a public display name, optionally link a Riot player, and save picks.
+
+The pick lock is **2 December 2026 at 00:00 Europe/Paris** (`2026-12-01T23:00:00Z`). It is enforced by the API, not only by the page UI. The race itself stays open until an admin closes it.
+
+Automatic scoring covers final 1st/2nd/3rd, first observed Challenger snapshot since the competition start, and whether anyone finishes in Challenger. The first-Challenger result is based on the earliest stored Challenger snapshot, not a Riot match-level event timestamp. The “dark horse” question is resolved manually by an admin. Admin controls appear on `/pickems` while the existing admin session is active.
+
+### Community question suggestions
+
+After creating a Pick’ems profile, friends can submit a question idea, choose whether its answer is a player or yes/no, and add optional details. Submitted suggestions are private: the public Pick’ems API does not return them, and the suggestions table has RLS enabled without client read policies. The admin-only endpoint checks the existing signed admin session before returning any submissions.
+
+Admins can approve or deny pending suggestions from the **Community question suggestions** panel on `/pickems`. Approval adds the suggestion as a new Pick’ems question worth 50 points, with manual result resolution. Approval is disabled after the pick lock; pending suggestions can still be denied. Apply `supabase/migrations/202611280001_add_pickem_question_suggestions.sql` after the previous Pick’ems migration.
+
+The app includes a custom gold crest favicon (`app/icon.svg`). It is not the official Riot/TFT logo.
+
+Scores are computed from resolved questions: exact answer = full question points, otherwise zero. Unresolved questions do not award points. The race close action resolves automatic questions and closes further pick submissions; manual questions can still be resolved afterward.
+
+
+## Pick'ems question management update (29 Nov 2026)
+
+Apply `supabase/migrations/202611290001_add_pickem_question_management.sql` in the Supabase SQL Editor. The admin panel then allows editing question text, description/rules, point value, and available answer choices. Player questions can be limited to selected competition players; Yes/No questions can have either or both options enabled. Delete archives a question instead of hard-deleting it, preserving historical answers. Editing/deleting is blocked after the pick lock, after race closure, or once a question has been resolved.
+
+## Application navigation and pages
+
+The app is organized into separate public, account, Pick'ems, and admin areas:
+
+- `/` — public ranked leaderboard (landing page).
+- `/pickems` — Pick'ems overview and links to the dedicated sections.
+- `/pickems/picks` — user profile and prediction form.
+- `/pickems/rankings` — Pick'ems points leaderboard.
+- `/pickems/suggest` — submit a private question suggestion.
+- `/signin` and `/signup` — separate player account screens (Supabase Auth).
+- `/admin/signin` — separate admin-code sign-in (existing 8-hour admin session).
+- `/admin` — admin area index.
+- `/admin/players` — add/remove competition players and manual sync.
+- `/admin/pickems` — review suggestions, manage questions, close the race, and resolve manual results.
+
+No database migration is needed for this navigation/UI reorganization. Existing API routes, Supabase tables, admin session cookies, and Pick'ems account authentication are reused. The service-role key remains server-side and must not be prefixed with `NEXT_PUBLIC_`.
