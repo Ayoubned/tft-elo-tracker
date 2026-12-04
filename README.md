@@ -139,3 +139,16 @@ The app is organized into separate public, account, Pick'ems, and admin areas:
 - `/admin/pickems` — review suggestions, manage questions, close the race, and resolve manual results.
 
 No database migration is needed for this navigation/UI reorganization. Existing API routes, Supabase tables, admin session cookies, and Pick'ems account authentication are reused. The service-role key remains server-side and must not be prefixed with `NEXT_PUBLIC_`.
+
+### TFT match history on player profiles
+
+Player profile pages now show the latest 10 TFT matches using Riot's TFT Match API. The server uses the existing `RIOT_API_KEY`, `RIOT_REGIONAL_ROUTING` (`europe` for EUW accounts), and the player's stored PUUID. No new environment variable or database migration is required. Match responses are cached for five minutes to limit Riot API requests. Match history includes placement, mode, duration, level, augments, active traits, board units, player damage, and eliminations when Riot provides those fields.
+
+
+### Match history update
+
+Player profiles request up to 100 recent TFT matches from Riot. Riot returns fewer if fewer are available. Match details are fetched in batches of five to avoid sending a burst of 100 requests. The Riot match-list endpoint limits each request to 100 match IDs.
+
+### Match history champion and trait artwork
+
+Match history now resolves unit portraits and trait icons from the current TFT Data Dragon static data. The server caches the version and champion/trait manifests for one day, then includes the matching image URLs in each match response. The profile shows champion portraits and trait icons instead of relying on plain text labels. If Riot's static data does not contain an asset, the UI keeps a small text fallback. No new environment variables or database migration are required.

@@ -62,3 +62,182 @@ export async function getProfileIconUrl(profileIconId: number | null): Promise<s
     return null;
   }
 }
+
+
+export type RiotTftUnit = {
+  character_id: string;
+  name?: string;
+  rarity?: number;
+  tier?: number;
+  itemNames?: string[];
+};
+export type RiotTftTrait = {
+  name: string;
+  num_units: number;
+  style: number;
+  tier_current: number;
+};
+
+type TftStaticEntry = {
+  id?: string;
+  name?: string;
+  image?: { full?: string };
+};
+type TftStaticFile = { data?: Record<string, TftStaticEntry> };
+type TftAssetManifest = {
+  champions: Record<string, string>;
+  traits: Record<string, string>;
+};
+
+function normalizedTftId(value: string) {
+  return value.toLowerCase().replace(/^tft\d*_/, "").replace(/[^a-z0-9]/g, "");
+}
+
+async function getTftAssetManifest(): Promise<TftAssetManifest> {
+  try {
+    const versionsResponse = await fetch("https://ddragon.leagueoflegends.com/api/versions.json", {
+      next: { revalidate: 86400 },
+    });
+    if (!versionsResponse.ok) return { champions: {}, traits: {} };
+    const versions = await versionsResponse.json() as string[];
+    const version = versions?.[0];
+    if (!version) return { champions: {}, traits: {} };
+
+    const base = `https://ddragon.leagueoflegends.com/cdn/${version}/data/en_US`;
+    const [championsResponse, traitsResponse] = await Promise.all([
+      fetch(`${base}/tft-champion.json`, { next: { revalidate: 86400 } }),
+      fetch(`${base}/tft-trait.json`, { next: { revalidate: 86400 } }),
+    ]);
+    if (!championsResponse.ok || !traitsResponse.ok) return { champions: {}, traits: {} };
+
+    const [championsFile, traitsFile] = await Promise.all([
+      championsResponse.json() as Promise<TftStaticFile>,
+      traitsResponse.json() as Promise<TftStaticFile>,
+    ]);
+    const toAssetMap = (file: TftStaticFile, group: "tft-champion" | "tft-trait") => {
+      const result: Record<string, string> = {};
+      for (const [key, entry] of Object.entries(file.data ?? {})) {
+        const id = entry.id || key;
+        const image = entry.image?.full;
+        if (!image) continue;
+        const url = `https://ddragon.leagueoflegends.com/cdn/${version}/img/${group}/${image}`;
+        result[id.toLowerCase()] = url;
+        result[normalizedTftId(id)] = url;
+        result[normalizedTftId(entry.name || "")] ||= url;
+      }
+      return result;
+    };
+
+    return {
+      champions: toAssetMap(championsFile, "tft-champion"),
+      traits: toAssetMap(traitsFile, "tft-trait"),
+    };
+  } catch {
+    // Match history remains usable with text labels if static assets are unavailable.
+    return { champions: {}, traits: {} };
+  }
+}
+
+function findTftAsset(map: Record<string, string>, id: string) {
+  return map[id.toLowerCase()] || map[normalizedTftId(id)] || null;
+}
+export type RiotTftParticipant = {
+  puuid: string;
+  placement: number;
+  level: number;
+  last_round?: number;
+  time_eliminated?: number;
+  total_damage_to_players?: number;
+  players_eliminated?: number;
+  augments?: string[];
+  traits?: RiotTftTrait[];
+  units?: RiotTftUnit[];
+};
+export type RiotTftMatch = {
+  metadata: { match_id: string; participants: string[] };
+  info: {
+    game_datetime: number;
+    game_length: number;
+    queue_id: number;
+    tft_set_number?: number;
+    participants: RiotTftParticipant[];
+  };
+};
+
+async function riotMatchFetch<T>(url: string): Promise<T> {
+  if (!API_KEY) throw new Error("RIOT_API_KEY is not configured.");
+  const response = await fetch(url, {
+    headers: { "X-Riot-Token": API_KEY },
+    next: { revalidate: 300 },
+  });
+  if (!response.ok) {
+    const error = new Error(`Riot Match API returned ${response.status}.`);
+    Object.assign(error, { status: response.status, retryAfter: response.headers.get("Retry-After") });
+    throw error;
+  }
+  return response.json() as Promise<T>;
+}
+
+export async function getTftMatchHistory(puuid: string, start = 0, count = 10) {
+  // Riot's TFT match-list endpoint allows up to 100 match IDs per request.
+  // The profile UI requests only 10 at a time to avoid unnecessary API usage.
+  const safeStart = Math.max(0, Math.floor(start));
+  const safeCount = Math.max(1, Math.min(10, Math.floor(count)));
+  const idsPath = `/tft/match/v1/matches/by-puuid/${encodeURIComponent(puuid)}/ids?start=${safeStart}&count=${safeCount}`;
+  const matchIds = await riotMatchFetch<string[]>(`https://${REGIONAL}.api.riotgames.com${idsPath}`);
+  const assetManifest = await getTftAssetManifest();
+
+  // Fetch only this page's match details, in small batches.
+  const matches: RiotTftMatch[] = [];
+  const batchSize = 5;
+  for (let index = 0; index < matchIds.length; index += batchSize) {
+    const batch = matchIds.slice(index, index + batchSize);
+    const batchMatches = await Promise.all(
+      batch.map((matchId) => riotMatchFetch<RiotTftMatch>(`https://${REGIONAL}.api.riotgames.com/tft/match/v1/matches/${encodeURIComponent(matchId)}`)),
+    );
+    matches.push(...batchMatches);
+  }
+  const results = matches
+    .map((match) => {
+      const participant = match.info.participants.find((item) => item.puuid === puuid);
+      if (!participant) return null;
+      return {
+        matchId: match.metadata.match_id,
+        playedAt: new Date(match.info.game_datetime).toISOString(),
+        gameLength: Math.round(match.info.game_length),
+        queueId: match.info.queue_id,
+        setNumber: match.info.tft_set_number ?? null,
+        placement: participant.placement,
+        level: participant.level,
+        lastRound: participant.last_round ?? null,
+        timeEliminated: participant.time_eliminated ?? null,
+        damageToPlayers: participant.total_damage_to_players ?? null,
+        playersEliminated: participant.players_eliminated ?? null,
+        augments: participant.augments ?? [],
+        traits: (participant.traits ?? [])
+          .filter((trait) => trait.tier_current > 0)
+          .sort((a, b) => b.num_units - a.num_units)
+          .map((trait) => ({
+            name: trait.name,
+            num_units: trait.num_units,
+            style: trait.style,
+            tier_current: trait.tier_current,
+            imageUrl: findTftAsset(assetManifest.traits, trait.name),
+          })),
+        units: (participant.units ?? []).map((unit) => ({
+          characterId: unit.character_id,
+          tier: unit.tier ?? 1,
+          items: unit.itemNames ?? [],
+          imageUrl: findTftAsset(assetManifest.champions, unit.character_id),
+        })),
+      };
+    })
+    .filter((match): match is NonNullable<typeof match> => match !== null)
+    .sort((a, b) => new Date(b.playedAt).getTime() - new Date(a.playedAt).getTime());
+
+  return {
+    matches: results,
+    nextStart: safeStart + matchIds.length,
+    hasMore: matchIds.length === safeCount,
+  };
+}

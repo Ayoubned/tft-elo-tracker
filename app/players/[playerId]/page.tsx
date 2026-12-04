@@ -31,6 +31,23 @@ type Point = {
 };
 type ProfilePayload = { competition: { name: string; set_name: string } | null; players: Player[] };
 type HistoryPayload = { points: Point[] };
+type Match = {
+  matchId: string;
+  playedAt: string;
+  gameLength: number;
+  queueId: number;
+  setNumber: number | null;
+  placement: number;
+  level: number;
+  lastRound: number | null;
+  timeEliminated: number | null;
+  damageToPlayers: number | null;
+  playersEliminated: number | null;
+  augments: string[];
+  traits: { name: string; num_units: number; style: number; tier_current: number; imageUrl: string | null }[];
+  units: { characterId: string; tier: number; items: string[]; imageUrl: string | null }[];
+};
+type MatchesPayload = { matches: Match[]; nextStart: number; hasMore: boolean; error?: string };
 
 function rankLabel(player: Player) {
   if (!player.tier) return "Unranked";
@@ -44,6 +61,23 @@ function dateLabel(value: string) {
 function signed(value: number) {
   return `${value > 0 ? "+" : ""}${value.toLocaleString()}`;
 }
+function matchDate(value: string) {
+  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+}
+function matchDuration(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+}
+function queueLabel(queueId: number) {
+  if (queueId === 1100) return "Ranked";
+  if (queueId === 1090) return "Normal";
+  if (queueId === 1130) return "Hyper Roll";
+  if (queueId === 1160) return "Double Up";
+  return "TFT Match";
+}
+function cleanGameName(value: string) {
+  return value.replace(/^TFT\d*_/, "").replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2");
+}
 
 export default function PlayerProfilePage() {
   const params = useParams<{ playerId: string }>();
@@ -51,6 +85,12 @@ export default function PlayerProfilePage() {
   const [player, setPlayer] = useState<Player | null>(null);
   const [competitionName, setCompetitionName] = useState("");
   const [points, setPoints] = useState<Point[]>([]);
+  const [matches, setMatches] = useState<Match[]>([]);
+  const [matchesLoading, setMatchesLoading] = useState(true);
+  const [matchesLoadingMore, setMatchesLoadingMore] = useState(false);
+  const [matchesHasMore, setMatchesHasMore] = useState(false);
+  const [matchesNextStart, setMatchesNextStart] = useState(10);
+  const [matchesError, setMatchesError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -60,12 +100,14 @@ export default function PlayerProfilePage() {
       setLoading(true);
       setError("");
       try {
-        const [leaderboardResponse, historyResponse] = await Promise.all([
+        const [leaderboardResponse, historyResponse, matchesResponse] = await Promise.all([
           fetch("/api/leaderboard", { cache: "no-store", signal: controller.signal }),
           fetch(`/api/players/${encodeURIComponent(playerId)}/history`, { cache: "no-store", signal: controller.signal }),
+          fetch(`/api/players/${encodeURIComponent(playerId)}/matches?start=0&count=10`, { cache: "no-store", signal: controller.signal }),
         ]);
         const leaderboard = await leaderboardResponse.json() as ProfilePayload;
         const history = await historyResponse.json() as HistoryPayload & { error?: string };
+        const matchPayload = await matchesResponse.json() as MatchesPayload;
         if (!leaderboardResponse.ok) throw new Error("Could not load player information.");
         if (!historyResponse.ok) throw new Error(history.error || "Could not load player history.");
         const found = leaderboard.players?.find((item) => item.player_id === playerId);
@@ -73,16 +115,49 @@ export default function PlayerProfilePage() {
         setPlayer(found);
         setCompetitionName(`${leaderboard.competition?.name ?? "TFT Friends Ladder"} · ${leaderboard.competition?.set_name ?? ""}`);
         setPoints(history.points ?? []);
+        if (matchesResponse.ok) {
+          setMatches(matchPayload.matches ?? []);
+          setMatchesHasMore(matchPayload.hasMore ?? false);
+          setMatchesNextStart(matchPayload.nextStart ?? (matchPayload.matches?.length ?? 0));
+        } else setMatchesError(matchPayload.error || "Could not load match history.");
+        setMatchesLoading(false);
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") return;
         setError(err instanceof Error ? err.message : "Unable to load this profile.");
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setMatchesLoading(false);
+        }
       }
     }
     if (playerId) void load();
     return () => controller.abort();
   }, [playerId]);
+
+  async function loadMoreMatches() {
+    if (matchesLoadingMore || !matchesHasMore) return;
+    setMatchesLoadingMore(true);
+    setMatchesError("");
+    try {
+      const response = await fetch(
+        `/api/players/${encodeURIComponent(playerId)}/matches?start=${matchesNextStart}&count=10`,
+        { cache: "no-store" },
+      );
+      const payload = await response.json() as MatchesPayload;
+      if (!response.ok) throw new Error(payload.error || "Could not load more matches.");
+      setMatches((current) => {
+        const existing = new Set(current.map((match) => match.matchId));
+        return [...current, ...(payload.matches ?? []).filter((match) => !existing.has(match.matchId))];
+      });
+      setMatchesHasMore(payload.hasMore ?? false);
+      setMatchesNextStart(payload.nextStart ?? matchesNextStart);
+    } catch (err) {
+      setMatchesError(err instanceof Error ? err.message : "Could not load more matches.");
+    } finally {
+      setMatchesLoadingMore(false);
+    }
+  }
 
   const delta = useMemo(
     () => points.length > 1 ? points[points.length - 1].score - points[0].score : 0,
@@ -152,6 +227,61 @@ export default function PlayerProfilePage() {
           <div className="rounded-xl border border-white/5 bg-white/[0.03] p-4"><p className="text-xs text-slate-500">Recorded snapshots</p><p className="mt-2 font-bold text-slate-100">{points.length}</p></div>
         </div>
         <p className="mt-4 text-[10px] leading-relaxed text-slate-600">Progression points are a display-only score combining tier, division and LP. They are not Riot's official LP. History starts when snapshots are collected.</p>
+      </section>
+
+      <section className="mt-6 rounded-2xl border border-white/10 bg-[#10131d]/90 p-5 sm:p-6">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-300">Recent games</p>
+            <h2 className="mt-1 text-xl font-bold text-white">Match history</h2>
+            <p className="mt-1 text-xs text-slate-500">Latest TFT matches. Load 10 more whenever you want to go further back.</p>
+          </div>
+          <span className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-xs text-slate-400">{matches.length} matches</span>
+        </div>
+        {matchesLoading ? (
+          <div className="grid min-h-40 place-items-center text-sm text-slate-500">Loading match history…</div>
+        ) : matchesError && matches.length === 0 ? (
+          <div className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-4 text-sm text-rose-300">{matchesError}<p className="mt-2 text-xs text-slate-500">Check that RIOT_API_KEY is configured in your deployment environment and is still active.</p></div>
+        ) : matches.length === 0 ? (
+          <div className="grid min-h-40 place-items-center text-center"><div><p className="font-semibold text-slate-300">No recent matches found</p><p className="mt-1 text-xs text-slate-500">Riot did not return any recent TFT matches for this player.</p></div></div>
+        ) : (
+          <div className="space-y-3">
+            {matches.map((match) => (
+              <article key={match.matchId} className="rounded-xl border border-white/10 bg-black/20 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className={`grid size-12 shrink-0 place-items-center rounded-xl border text-lg font-black ${match.placement <= 4 ? "border-emerald-400/20 bg-emerald-400/10 text-emerald-300" : "border-rose-400/20 bg-rose-400/10 text-rose-300"}`}>#{match.placement}</div>
+                    <div>
+                      <p className="font-bold text-white">{queueLabel(match.queueId)} <span className="font-normal text-slate-500">· {match.gameLength ? matchDuration(match.gameLength) : "—"}</span></p>
+                      <p className="mt-1 text-xs text-slate-500">{matchDate(match.playedAt)}{match.setNumber != null ? ` · Set ${match.setNumber}` : ""} · Level {match.level}</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-3 text-right text-xs text-slate-400">
+                    {match.damageToPlayers != null && <span><strong className="text-slate-200">{match.damageToPlayers.toLocaleString()}</strong> damage</span>}
+                    {match.playersEliminated != null && <span><strong className="text-slate-200">{match.playersEliminated}</strong> eliminations</span>}
+                  </div>
+                </div>
+                {match.augments.length > 0 && <div className="mt-3 flex flex-wrap gap-1.5"><span className="mr-1 self-center text-[10px] font-bold uppercase tracking-wider text-slate-600">Augments</span>{match.augments.map((augment) => <span key={augment} className="rounded-md border border-violet-300/10 bg-violet-300/5 px-2 py-1 text-[11px] text-violet-200">{cleanGameName(augment)}</span>)}</div>}
+                {match.traits.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-2"><span className="mr-1 self-center text-[10px] font-bold uppercase tracking-wider text-slate-600">Traits</span>{match.traits.slice(0, 8).map((trait) => <div key={trait.name} title={`${cleanGameName(trait.name)} · ${trait.num_units} units`} className="flex items-center gap-1.5 rounded-lg border border-white/5 bg-white/[0.03] px-2 py-1.5"><div className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-md bg-slate-800/80">{trait.imageUrl ? <img src={trait.imageUrl} alt={cleanGameName(trait.name)} loading="lazy" className="size-full object-contain"/> : <span className="text-[9px] font-bold text-slate-400">{cleanGameName(trait.name).slice(0, 2).toUpperCase()}</span>}</div><span className="text-[11px] font-semibold text-slate-300">{trait.num_units}</span></div>)}</div>}
+                {match.units.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-2"><span className="mr-1 self-center text-[10px] font-bold uppercase tracking-wider text-slate-600">Board</span>{match.units.map((unit, index) => <div key={`${unit.characterId}-${index}`} title={`${cleanGameName(unit.characterId)}${unit.items.length ? ` · ${unit.items.join(", ")}` : ""}`} className="relative size-12 shrink-0 overflow-hidden rounded-lg border border-amber-300/20 bg-amber-300/[0.04]">{unit.imageUrl ? <img src={unit.imageUrl} alt={cleanGameName(unit.characterId)} loading="lazy" className="size-full object-cover"/> : <div className="grid size-full place-items-center px-1 text-center text-[8px] font-semibold leading-tight text-amber-100">{cleanGameName(unit.characterId)}</div>}<span className="absolute inset-x-0 bottom-0 bg-black/75 text-center text-[10px] font-black leading-4 text-amber-300">{"★".repeat(Math.max(1, Math.min(3, unit.tier)))}</span></div>)}</div>}
+              </article>
+            ))}
+          </div>
+        )}
+        {matchesHasMore && !matchesLoading && (
+          <div className="mt-5 flex justify-center">
+            <button
+              type="button"
+              onClick={loadMoreMatches}
+              disabled={matchesLoadingMore}
+              className="inline-flex items-center justify-center rounded-xl border border-amber-300/20 bg-amber-300/10 px-5 py-2.5 text-sm font-semibold text-amber-200 transition hover:bg-amber-300/15 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {matchesLoadingMore ? "Loading 10 more…" : matchesError ? "Retry loading more" : "Load 10 more matches"}
+            </button>
+          </div>
+        )}
+        {matchesError && matches.length > 0 && <p className="mt-3 text-center text-xs text-rose-300">{matchesError}</p>}
+        <p className="mt-4 text-[10px] leading-relaxed text-slate-600">Matches are requested from Riot 10 at a time. Match details are cached by Riot's API fetch cache for five minutes, and older matches are only requested when you select Load 10 more.</p>
       </section>
     </main>
   );
