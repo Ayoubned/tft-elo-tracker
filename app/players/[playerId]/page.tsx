@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Trophy, TrendingUp, TrendingDown, Minus, UserRound } from "lucide-react";
+import { ArrowLeft, Trophy, TrendingUp, TrendingDown, Minus, UserRound, ChevronDown } from "lucide-react";
 import {
   Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
@@ -85,6 +85,7 @@ export default function PlayerProfilePage() {
   const [player, setPlayer] = useState<Player | null>(null);
   const [competitionName, setCompetitionName] = useState("");
   const [points, setPoints] = useState<Point[]>([]);
+  const [lpHistoryOpen, setLpHistoryOpen] = useState(false);
   const [matches, setMatches] = useState<Match[]>([]);
   const [matchesLoading, setMatchesLoading] = useState(true);
   const [matchesLoadingMore, setMatchesLoadingMore] = useState(false);
@@ -282,13 +283,27 @@ export default function PlayerProfilePage() {
       </section>
 
       <section className="mt-6 rounded-2xl border border-white/10 bg-[#10131d]/90 p-5 sm:p-6">
-        <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-          <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-300">Set progression</p><h2 className="mt-1 text-xl font-bold text-white">LP history</h2><p className="mt-1 text-xs text-slate-500">Based on saved Riot rank snapshots.</p></div>
-          <div className={`flex items-center gap-1.5 text-sm font-semibold ${delta > 0 ? "text-emerald-300" : delta < 0 ? "text-rose-300" : "text-slate-400"}`}>
-            {delta > 0 ? <TrendingUp size={16}/> : delta < 0 ? <TrendingDown size={16}/> : <Minus size={16}/>}
-            {points.length > 1 ? `${signed(delta)} progression points` : "Not enough history"}
+        <button
+          type="button"
+          onClick={() => setLpHistoryOpen((open) => !open)}
+          aria-expanded={lpHistoryOpen}
+          aria-controls="lp-history-content"
+          className="flex w-full flex-wrap items-center justify-between gap-3 text-left"
+        >
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-300">Set progression</p>
+            <h2 className="mt-1 text-xl font-bold text-white">LP history</h2>
+            <p className="mt-1 text-xs text-slate-500">Based on saved Riot rank snapshots. Click to {lpHistoryOpen ? "collapse" : "expand"}.</p>
           </div>
-        </div>
+          <div className="flex items-center gap-3">
+            <div className={`flex items-center gap-1.5 text-sm font-semibold ${delta > 0 ? "text-emerald-300" : delta < 0 ? "text-rose-300" : "text-slate-400"}`}>
+              {delta > 0 ? <TrendingUp size={16}/> : delta < 0 ? <TrendingDown size={16}/> : <Minus size={16}/>}
+              {points.length > 1 ? `${signed(delta)} progression points` : "Not enough history"}
+            </div>
+            <ChevronDown size={18} className={`shrink-0 text-slate-400 transition-transform duration-200 ${lpHistoryOpen ? "rotate-180" : "rotate-0"}`} />
+          </div>
+        </button>
+        {lpHistoryOpen && <div id="lp-history-content" className="mt-5">
         {points.length < 2 ? (
           <div className="grid h-64 place-items-center text-center"><div><p className="font-semibold text-slate-300">Not enough rank history yet</p><p className="mt-1 max-w-md text-xs text-slate-500">The chart appears after at least two different rank snapshots have been recorded. Unranked players can still have a profile.</p></div></div>
         ) : (
@@ -309,6 +324,7 @@ export default function PlayerProfilePage() {
           <div className="rounded-xl border border-white/5 bg-white/[0.03] p-4"><p className="text-xs text-slate-500">Recorded snapshots</p><p className="mt-2 font-bold text-slate-100">{points.length}</p></div>
         </div>
         <p className="mt-4 text-[10px] leading-relaxed text-slate-600">Progression points are a display-only score combining tier, division and LP. They are not Riot's official LP. History starts when snapshots are collected.</p>
+        </div>}
       </section>
 
       <section className="mt-6 rounded-2xl border border-white/10 bg-[#10131d]/90 p-5 sm:p-6">
