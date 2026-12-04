@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Trophy, TrendingUp, TrendingDown, Minus, UserRound, ChevronDown } from "lucide-react";
+import { ArrowLeft, UserRound, ChevronDown } from "lucide-react";
 import {
-  Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
+import RankHistoryTimeline from "@/components/rank-history-timeline";
 
 type Player = {
   player_id: string;
@@ -22,15 +23,7 @@ type Player = {
   profile_icon_id?: number | null;
   profile_icon_url?: string | null;
 };
-type Point = {
-  date: string;
-  tier: string;
-  division: string | null;
-  lp: number;
-  score: number;
-};
 type ProfilePayload = { competition: { name: string; set_name: string } | null; players: Player[] };
-type HistoryPayload = { points: Point[] };
 type Match = {
   matchId: string;
   playedAt: string;
@@ -55,12 +48,6 @@ function rankLabel(player: Player) {
   return player.division && !["MASTER", "GRANDMASTER", "CHALLENGER"].includes(player.tier)
     ? `${name} ${player.division}` : name;
 }
-function dateLabel(value: string) {
-  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
-}
-function signed(value: number) {
-  return `${value > 0 ? "+" : ""}${value.toLocaleString()}`;
-}
 function matchDate(value: string) {
   return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 }
@@ -84,7 +71,6 @@ export default function PlayerProfilePage() {
   const playerId = params.playerId;
   const [player, setPlayer] = useState<Player | null>(null);
   const [competitionName, setCompetitionName] = useState("");
-  const [points, setPoints] = useState<Point[]>([]);
   const [lpHistoryOpen, setLpHistoryOpen] = useState(false);
   const [matches, setMatches] = useState<Match[]>([]);
   const [matchesLoading, setMatchesLoading] = useState(true);
@@ -101,21 +87,17 @@ export default function PlayerProfilePage() {
       setLoading(true);
       setError("");
       try {
-        const [leaderboardResponse, historyResponse, matchesResponse] = await Promise.all([
+        const [leaderboardResponse, matchesResponse] = await Promise.all([
           fetch("/api/leaderboard", { cache: "no-store", signal: controller.signal }),
-          fetch(`/api/players/${encodeURIComponent(playerId)}/history`, { cache: "no-store", signal: controller.signal }),
           fetch(`/api/players/${encodeURIComponent(playerId)}/matches?start=0&count=10`, { cache: "no-store", signal: controller.signal }),
         ]);
         const leaderboard = await leaderboardResponse.json() as ProfilePayload;
-        const history = await historyResponse.json() as HistoryPayload & { error?: string };
         const matchPayload = await matchesResponse.json() as MatchesPayload;
         if (!leaderboardResponse.ok) throw new Error("Could not load player information.");
-        if (!historyResponse.ok) throw new Error(history.error || "Could not load player history.");
         const found = leaderboard.players?.find((item) => item.player_id === playerId);
         if (!found) throw new Error("This player is not in the active competition.");
         setPlayer(found);
         setCompetitionName(`${leaderboard.competition?.name ?? "TFT Friends Ladder"} · ${leaderboard.competition?.set_name ?? ""}`);
-        setPoints(history.points ?? []);
         if (matchesResponse.ok) {
           setMatches(matchPayload.matches ?? []);
           setMatchesHasMore(matchPayload.hasMore ?? false);
@@ -160,11 +142,6 @@ export default function PlayerProfilePage() {
     }
   }
 
-  const delta = useMemo(
-    () => points.length > 1 ? points[points.length - 1].score - points[0].score : 0,
-    [points],
-  );
-  const peak = useMemo(() => points.reduce<Point | null>((best, point) => !best || point.score > best.score ? point : best, null), [points]);
   const totalGames = player?.wins != null && player.losses != null ? player.wins + player.losses : null;
   const winRate = totalGames && player?.wins != null ? (player.wins / totalGames) * 100 : null;
   const placementCounts = useMemo(
@@ -292,38 +269,13 @@ export default function PlayerProfilePage() {
         >
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-300">Set progression</p>
-            <h2 className="mt-1 text-xl font-bold text-white">LP history</h2>
-            <p className="mt-1 text-xs text-slate-500">Based on saved Riot rank snapshots. Click to {lpHistoryOpen ? "collapse" : "expand"}.</p>
+            <h2 className="mt-1 text-xl font-bold text-white">Rank history</h2>
+            <p className="mt-1 text-xs text-slate-500">Rank emblems and rank changes over time. Click to {lpHistoryOpen ? "collapse" : "expand"}.</p>
           </div>
-          <div className="flex items-center gap-3">
-            <div className={`flex items-center gap-1.5 text-sm font-semibold ${delta > 0 ? "text-emerald-300" : delta < 0 ? "text-rose-300" : "text-slate-400"}`}>
-              {delta > 0 ? <TrendingUp size={16}/> : delta < 0 ? <TrendingDown size={16}/> : <Minus size={16}/>}
-              {points.length > 1 ? `${signed(delta)} progression points` : "Not enough history"}
-            </div>
-            <ChevronDown size={18} className={`shrink-0 text-slate-400 transition-transform duration-200 ${lpHistoryOpen ? "rotate-180" : "rotate-0"}`} />
-          </div>
+          <ChevronDown size={18} className={`shrink-0 text-slate-400 transition-transform duration-200 ${lpHistoryOpen ? "rotate-180" : "rotate-0"}`} />
         </button>
         {lpHistoryOpen && <div id="lp-history-content" className="mt-5">
-        {points.length < 2 ? (
-          <div className="grid h-64 place-items-center text-center"><div><p className="font-semibold text-slate-300">Not enough rank history yet</p><p className="mt-1 max-w-md text-xs text-slate-500">The chart appears after at least two different rank snapshots have been recorded. Unranked players can still have a profile.</p></div></div>
-        ) : (
-          <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={points} margin={{ top: 8, right: 12, bottom: 4, left: -16 }}>
-                <CartesianGrid stroke="rgba(255,255,255,0.07)" strokeDasharray="3 3"/>
-                <XAxis dataKey="date" tickFormatter={dateLabel} minTickGap={32} tick={{ fill: "#64748b", fontSize: 10 }} axisLine={false} tickLine={false}/>
-                <YAxis domain={["dataMin - 100", "dataMax + 100"]} tick={{ fill: "#64748b", fontSize: 10 }} axisLine={false} tickLine={false}/>
-                <Tooltip contentStyle={{ background: "#171b28", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 12, color: "#e2e8f0" }} labelFormatter={(label) => dateLabel(String(label))} formatter={(value, _name, item) => [`${item.payload.tier} ${item.payload.division ?? ""} · ${item.payload.lp} LP`, "Rank"]}/>
-                <Line type="monotone" dataKey="score" stroke="#fbbf24" strokeWidth={2.5} dot={{ r: 3, fill: "#fbbf24", strokeWidth: 0 }} activeDot={{ r: 5, fill: "#fde68a" }}/>
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-white/5 bg-white/[0.03] p-4"><div className="flex items-center gap-2 text-xs text-slate-500"><Trophy size={14}/> Peak recorded rank</div><p className="mt-2 font-bold text-slate-100">{peak ? `${peak.tier} ${peak.division ?? ""} · ${peak.lp} LP` : "No ranked snapshots yet"}</p></div>
-          <div className="rounded-xl border border-white/5 bg-white/[0.03] p-4"><p className="text-xs text-slate-500">Recorded snapshots</p><p className="mt-2 font-bold text-slate-100">{points.length}</p></div>
-        </div>
-        <p className="mt-4 text-[10px] leading-relaxed text-slate-600">Progression points are a display-only score combining tier, division and LP. They are not Riot's official LP. History starts when snapshots are collected.</p>
+          <RankHistoryTimeline playerId={playerId} />
         </div>}
       </section>
 
