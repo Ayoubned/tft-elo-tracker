@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Trophy, TrendingUp, TrendingDown, Minus, UserRound } from "lucide-react";
 import {
-  CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 
 type Player = {
@@ -166,6 +166,13 @@ export default function PlayerProfilePage() {
   const peak = useMemo(() => points.reduce<Point | null>((best, point) => !best || point.score > best.score ? point : best, null), [points]);
   const totalGames = player?.wins != null && player.losses != null ? player.wins + player.losses : null;
   const winRate = totalGames && player?.wins != null ? (player.wins / totalGames) * 100 : null;
+  const placementCounts = useMemo(
+    () => Array.from({ length: 8 }, (_, index) => ({
+      placement: `${index + 1}`,
+      games: matches.slice(0, 20).filter((match) => match.placement === index + 1).length,
+    })),
+    [matches],
+  );
 
   if (loading) return <main className="mx-auto max-w-5xl px-5 py-12 text-sm text-slate-400">Loading player profile…</main>;
   if (error || !player) return <main className="mx-auto max-w-5xl px-5 py-12"><Link href="/" className="mb-6 inline-flex items-center gap-2 text-sm text-slate-400 hover:text-amber-200"><ArrowLeft size={16}/> Back to leaderboard</Link><p className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-5 text-sm text-rose-300">{error || "Player not found."}</p></main>;
@@ -197,6 +204,81 @@ export default function PlayerProfilePage() {
           <div className="bg-[#10131d] p-5"><p className="text-xs text-slate-500">Ranked record</p><p className="mt-2 text-lg font-bold text-slate-100">{player.wins == null || player.losses == null ? "—" : `${player.wins}W · ${player.losses}L`}</p></div>
           <div className="bg-[#10131d] p-5"><p className="text-xs text-slate-500">Win rate</p><p className="mt-2 text-lg font-bold text-slate-100">{winRate == null ? "—" : `${winRate.toFixed(1)}%`}</p></div>
         </div>
+      </section>
+
+      <section className="mt-6 rounded-2xl border border-white/10 bg-[#10131d]/90 p-4 sm:p-5">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-300">Recent results</p>
+            <h2 className="mt-1 text-lg font-bold text-white">Last 20 games</h2>
+            <p className="mt-1 text-xs text-slate-500">Placement distribution and recent results.</p>
+          </div>
+          <span className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-xs text-slate-400">{Math.min(matches.length, 20)} / 20 loaded</span>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1.15fr)_minmax(250px,0.85fr)] md:items-stretch">
+          <div className="min-w-0 rounded-xl border border-white/5 bg-black/15 p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-300">Games by placement</p>
+              <p className="text-[10px] text-slate-500">1st–8th</p>
+            </div>
+            {matchesLoading ? (
+              <div className="h-36 animate-pulse rounded-lg bg-white/[0.03]" />
+            ) : matches.length === 0 ? (
+              <div className="grid h-36 place-items-center text-xs text-slate-500">No placement data yet</div>
+            ) : (
+              <div className="h-36 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={placementCounts} margin={{ top: 8, right: 4, bottom: 0, left: -20 }}>
+                    <CartesianGrid vertical={false} stroke="rgba(255,255,255,0.07)" strokeDasharray="3 3" />
+                    <XAxis dataKey="placement" tick={{ fill: "#94a3b8", fontSize: 10 }} axisLine={false} tickLine={false} />
+                    <YAxis allowDecimals={false} width={28} tick={{ fill: "#64748b", fontSize: 9 }} axisLine={false} tickLine={false} />
+                    <Tooltip cursor={{ fill: "rgba(255,255,255,0.04)" }} contentStyle={{ background: "#171b28", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, color: "#e2e8f0", fontSize: 11 }} formatter={(value) => [`${value} ${Number(value) === 1 ? "game" : "games"}`, "Placement"]} labelFormatter={(label) => `${label}${label === "1" ? "st" : label === "2" ? "nd" : label === "3" ? "rd" : "th"}`} />
+                    <Bar dataKey="games" radius={[4, 4, 0, 0]} maxBarSize={24}>
+                      {placementCounts.map((entry, index) => <Cell key={entry.placement} fill={index < 4 ? "#34d399" : "#fb7185"} fillOpacity={0.85} />)}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+            <p className="mt-1 text-center text-[10px] text-slate-600">Green = top 4 · Red = bottom 4</p>
+          </div>
+
+          <div className="min-w-0 rounded-xl border border-white/5 bg-black/15 p-3">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-300">Recent placements</p>
+              <p className="text-[10px] text-slate-500">Newest first</p>
+            </div>
+            {matchesLoading ? (
+              <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-5">
+                {Array.from({ length: 10 }).map((_, index) => <div key={index} className="h-9 animate-pulse rounded-md bg-white/[0.04]" />)}
+              </div>
+            ) : matches.length === 0 ? (
+              <div className="grid h-24 place-items-center text-xs text-slate-500">No recent results</div>
+            ) : (
+              <div className="grid grid-cols-5 gap-1.5">
+                {matches.slice(0, 20).map((match, index) => (
+                  <a
+                    key={match.matchId}
+                    href={`#match-${match.matchId}`}
+                    title={`${match.placement}${match.placement === 1 ? "st" : match.placement === 2 ? "nd" : match.placement === 3 ? "rd" : "th"} place · ${matchDate(match.playedAt)} · ${queueLabel(match.queueId)}`}
+                    className={`flex h-9 flex-col items-center justify-center rounded-md border transition hover:border-amber-300/40 ${match.placement <= 4 ? "border-emerald-400/20 bg-emerald-400/[0.08] hover:bg-emerald-400/[0.14]" : "border-rose-400/20 bg-rose-400/[0.08] hover:bg-rose-400/[0.14]"}`}
+                  >
+                    <span className={`text-sm font-black tabular-nums ${match.placement <= 4 ? "text-emerald-300" : "text-rose-300"}`}>{match.placement}</span>
+                    <span className="text-[8px] leading-none text-slate-600">{index + 1}</span>
+                  </a>
+                ))}
+              </div>
+            )}
+            {matches.length < 20 && matchesHasMore && !matchesLoading && (
+              <button type="button" onClick={loadMoreMatches} disabled={matchesLoadingMore} className="mt-3 w-full rounded-lg border border-amber-300/20 bg-amber-300/10 px-3 py-2 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-300/15 disabled:opacity-50">
+                {matchesLoadingMore ? "Loading…" : "Load 10 more"}
+              </button>
+            )}
+            {matchesError && <p className="mt-2 text-[10px] text-rose-300">{matchesError}</p>}
+          </div>
+        </div>
+        <p className="mt-3 text-[10px] text-slate-600">The chart and grid use the matches already loaded. Loading more updates both without making extra requests for the statistics.</p>
       </section>
 
       <section className="mt-6 rounded-2xl border border-white/10 bg-[#10131d]/90 p-5 sm:p-6">
@@ -247,7 +329,7 @@ export default function PlayerProfilePage() {
         ) : (
           <div className="space-y-3">
             {matches.map((match) => (
-              <article key={match.matchId} className="rounded-xl border border-white/10 bg-black/20 p-4">
+              <article id={`match-${match.matchId}`} key={match.matchId} className="scroll-mt-24 rounded-xl border border-white/10 bg-black/20 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className={`grid size-12 shrink-0 place-items-center rounded-xl border text-lg font-black ${match.placement <= 4 ? "border-emerald-400/20 bg-emerald-400/10 text-emerald-300" : "border-rose-400/20 bg-rose-400/10 text-rose-300"}`}>#{match.placement}</div>
