@@ -31,7 +31,7 @@ export async function GET(
 
     const { data: player, error: playerError } = await supabase
       .from("players")
-      .select("puuid")
+      .select("puuid,platform")
       .eq("id", playerId)
       .maybeSingle();
     if (playerError) throw playerError;
@@ -41,7 +41,7 @@ export async function GET(
     const requestedCount = Number(request.nextUrl.searchParams.get("count") ?? "10");
     const start = Number.isFinite(requestedStart) ? Math.max(0, Math.floor(requestedStart)) : 0;
     const count = Number.isFinite(requestedCount) ? Math.max(1, Math.min(10, Math.floor(requestedCount))) : 10;
-    const result = await getTftMatchHistory(player.puuid, start, count);
+    const result = await getTftMatchHistory(player.puuid, player.platform, start, count);
     return NextResponse.json(result);
   } catch (error) {
     const status = typeof error === "object" && error !== null && "status" in error

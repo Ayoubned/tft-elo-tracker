@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabase } from "@/lib/supabase";
 import { isAdminRequest } from "@/lib/admin-auth";
-import { getAccount, getSummonerProfileIconId } from "@/lib/riot";
+import { getAccount, getSummonerProfileIconId, isRiotPlatform } from "@/lib/riot";
 
 
 export async function POST(request: NextRequest) {
@@ -10,12 +10,16 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const gameName = String(body.gameName ?? "").trim();
     const tagLine = String(body.tagLine ?? "").trim().replace(/^#/, "");
+    const platform = body.platform ?? "euw1";
     if (!gameName || !tagLine || gameName.length > 100 || tagLine.length > 20) {
       return NextResponse.json({ error: "Enter a valid Riot ID and tagline." }, { status: 400 });
     }
-    const account = await getAccount(gameName, tagLine);
+    if (!isRiotPlatform(platform)) {
+      return NextResponse.json({ error: "Select a valid Riot region." }, { status: 400 });
+    }
+    const account = await getAccount(gameName, tagLine, platform);
     let profileIconId: number | null = null;
-    try { profileIconId = await getSummonerProfileIconId(account.puuid); } catch (iconError) { console.warn("Could not fetch summoner icon:", iconError); }
+    try { profileIconId = await getSummonerProfileIconId(account.puuid, platform); } catch (iconError) { console.warn("Could not fetch summoner icon:", iconError); }
     const supabase = getSupabase();
     const { data: competition, error: competitionError } = await supabase
       .from("competitions").select("id").eq("active", true).maybeSingle();
@@ -27,7 +31,7 @@ export async function POST(request: NextRequest) {
       game_name: account.gameName,
       tag_line: account.tagLine,
       profile_icon_id: profileIconId,
-      platform: process.env.RIOT_PLATFORM_ROUTING || "euw1",
+      platform,
       active: true,
     }, { onConflict: "puuid" }).select("id,game_name,tag_line").single();
     if (playerError) throw playerError;

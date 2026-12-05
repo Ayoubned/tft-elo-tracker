@@ -1,6 +1,27 @@
 const API_KEY = process.env.RIOT_API_KEY;
-const PLATFORM = process.env.RIOT_PLATFORM_ROUTING || "euw1";
-const REGIONAL = process.env.RIOT_REGIONAL_ROUTING || "europe";
+export const RIOT_REGIONS = {
+  euw1: { label: "EUW", regional: "europe" },
+  eun1: { label: "EUNE", regional: "europe" },
+  na1: { label: "NA", regional: "americas" },
+  br1: { label: "BR", regional: "americas" },
+  la1: { label: "LAN", regional: "americas" },
+  la2: { label: "LAS", regional: "americas" },
+  kr: { label: "KR", regional: "asia" },
+  jp1: { label: "JP", regional: "asia" },
+  oc1: { label: "OCE", regional: "sea" },
+  tr1: { label: "TR", regional: "europe" },
+  ru: { label: "RU", regional: "europe" },
+} as const;
+
+export type RiotPlatform = keyof typeof RIOT_REGIONS;
+
+export function isRiotPlatform(value: unknown): value is RiotPlatform {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(RIOT_REGIONS, value);
+}
+
+function regionalForPlatform(platform: RiotPlatform) {
+  return RIOT_REGIONS[platform].regional;
+}
 
 async function riotFetch<T>(url: string): Promise<T> {
   if (!API_KEY) throw new Error("RIOT_API_KEY is not configured.");
@@ -27,23 +48,23 @@ export type RiotLeagueEntry = {
   losses: number;
 };
 
-export async function getAccount(gameName: string, tagLine: string) {
+export async function getAccount(gameName: string, tagLine: string, platform: RiotPlatform) {
   const path = `/riot/account/v1/accounts/by-riot-id/${encodeURIComponent(gameName)}/${encodeURIComponent(tagLine)}`;
-  return riotFetch<RiotAccount>(`https://${REGIONAL}.api.riotgames.com${path}`);
+  return riotFetch<RiotAccount>(`https://${regionalForPlatform(platform)}.api.riotgames.com${path}`);
 }
 
-export async function getTftRank(puuid: string) {
+export async function getTftRank(puuid: string, platform: RiotPlatform) {
   const path = `/tft/league/v1/by-puuid/${encodeURIComponent(puuid)}`;
-  const entries = await riotFetch<RiotLeagueEntry[]>(`https://${PLATFORM}.api.riotgames.com${path}`);
+  const entries = await riotFetch<RiotLeagueEntry[]>(`https://${platform}.api.riotgames.com${path}`);
   return entries.find((entry) => entry.queueType === "RANKED_TFT") ?? null;
 }
 
 
 export type RiotSummoner = { puuid: string; profileIconId: number };
 
-export async function getSummonerProfileIconId(puuid: string): Promise<number | null> {
+export async function getSummonerProfileIconId(puuid: string, platform: RiotPlatform): Promise<number | null> {
   const path = `/lol/summoner/v4/summoners/by-puuid/${encodeURIComponent(puuid)}`;
-  const summoner = await riotFetch<RiotSummoner>(`https://${PLATFORM}.api.riotgames.com${path}`);
+  const summoner = await riotFetch<RiotSummoner>(`https://${platform}.api.riotgames.com${path}`);
   return Number.isInteger(summoner.profileIconId) ? summoner.profileIconId : null;
 }
 
@@ -178,13 +199,13 @@ async function riotMatchFetch<T>(url: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export async function getTftMatchHistory(puuid: string, start = 0, count = 10) {
+export async function getTftMatchHistory(puuid: string, platform: RiotPlatform, start = 0, count = 10) {
   // Riot's TFT match-list endpoint allows up to 100 match IDs per request.
   // The profile UI requests only 10 at a time to avoid unnecessary API usage.
   const safeStart = Math.max(0, Math.floor(start));
   const safeCount = Math.max(1, Math.min(10, Math.floor(count)));
   const idsPath = `/tft/match/v1/matches/by-puuid/${encodeURIComponent(puuid)}/ids?start=${safeStart}&count=${safeCount}`;
-  const matchIds = await riotMatchFetch<string[]>(`https://${REGIONAL}.api.riotgames.com${idsPath}`);
+  const matchIds = await riotMatchFetch<string[]>(`https://${regionalForPlatform(platform)}.api.riotgames.com${idsPath}`);
   const assetManifest = await getTftAssetManifest();
 
   // Fetch only this page's match details, in small batches.
@@ -193,7 +214,7 @@ export async function getTftMatchHistory(puuid: string, start = 0, count = 10) {
   for (let index = 0; index < matchIds.length; index += batchSize) {
     const batch = matchIds.slice(index, index + batchSize);
     const batchMatches = await Promise.all(
-      batch.map((matchId) => riotMatchFetch<RiotTftMatch>(`https://${REGIONAL}.api.riotgames.com/tft/match/v1/matches/${encodeURIComponent(matchId)}`)),
+      batch.map((matchId) => riotMatchFetch<RiotTftMatch>(`https://${regionalForPlatform(platform)}.api.riotgames.com/tft/match/v1/matches/${encodeURIComponent(matchId)}`)),
     );
     matches.push(...batchMatches);
   }

@@ -10,3 +10,6 @@ RANK HISTORY TIMELINE UPDATE
 - No database migration or environment variable changes are required.
 
 Note: A missing Dec 2 snapshot cannot be recreated. The current-set timeline begins at the earliest snapshot actually stored on or after the active competition start time.
+
+
+Timeline zoom: use the + and − controls for centered zoom, Reset to restore the full range, or drag the handles on the lower brush to select a custom time window. At ranges of 48 hours or less, the horizontal axis displays Paris-local date and hour/minute labels. Zooming only filters already-loaded snapshots; it does not make additional API requests.

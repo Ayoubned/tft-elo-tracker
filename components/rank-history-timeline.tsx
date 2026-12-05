@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type WheelEvent } from "react";
 import {
-  Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer,
+  Bar, Brush, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
 } from "recharts";
 import { rankEmblemUrl, RANK_TIERS, tierAxisValue, tierFromTimelineScore } from "@/lib/rank-scale";
@@ -75,6 +75,7 @@ export default function RankHistoryTimeline({ playerId }: { playerId: string }) 
   const [error, setError] = useState("");
   const [setName, setSetName] = useState("Current Set");
   const [setStart, setSetStart] = useState<string | null>(null);
+  const [zoomRange, setZoomRange] = useState({ startIndex: 0, endIndex: 0 });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -87,7 +88,9 @@ export default function RankHistoryTimeline({ playerId }: { playerId: string }) 
         });
         const result = await response.json() as Payload;
         if (!response.ok) throw new Error(result.error || "Could not load rank history.");
-        setPoints(result.points ?? []);
+        const nextPoints = result.points ?? [];
+        setPoints(nextPoints);
+        setZoomRange({ startIndex: 0, endIndex: Math.max(0, nextPoints.length - 1) });
         setSetName(result.competition?.set_name ?? "Current Set");
         setSetStart(result.competition?.starts_at ?? null);
       } catch (err) {
@@ -113,6 +116,40 @@ export default function RankHistoryTimeline({ playerId }: { playerId: string }) 
   const peak = useMemo(() => points.reduce<Point | null>((best, point) => !best || point.score > best.score ? point : best, null), [points]);
   const current = points[points.length - 1] ?? null;
   const axisTicks = useMemo(() => RANK_TIERS.map((_, index) => tierAxisValue(index)), []);
+  const safeStart = Math.min(zoomRange.startIndex, Math.max(0, chartData.length - 1));
+  const safeEnd = Math.max(safeStart, Math.min(zoomRange.endIndex, Math.max(0, chartData.length - 1)));
+  const visibleStart = chartData[safeStart]?.date;
+  const visibleEnd = chartData[safeEnd]?.date;
+  const visibleHours = visibleStart && visibleEnd
+    ? (new Date(visibleEnd).getTime() - new Date(visibleStart).getTime()) / 3_600_000
+    : Infinity;
+  const tickDateFormat = visibleHours <= 48
+    ? { month: "short" as const, day: "numeric" as const, hour: "2-digit" as const, minute: "2-digit" as const }
+    : visibleHours <= 24 * 14
+      ? { month: "short" as const, day: "numeric" as const, hour: "2-digit" as const }
+      : { month: "short" as const, day: "numeric" as const };
+
+  function handleTimelineWheel(event: WheelEvent<HTMLDivElement>) {
+    if (chartData.length < 3) return;
+    event.preventDefault();
+
+    const bounds = event.currentTarget.getBoundingClientRect();
+    // Account for the left rank axis and chart margins so zoom anchors near the pointer.
+    const plotLeft = 70;
+    const plotRight = 14;
+    const plotWidth = Math.max(1, bounds.width - plotLeft - plotRight);
+    const pointerRatio = Math.max(0, Math.min(1, (event.clientX - bounds.left - plotLeft) / plotWidth));
+
+    const currentSpan = safeEnd - safeStart + 1;
+    const factor = event.deltaY < 0 ? 0.7 : 1.4;
+    const nextSpan = Math.max(2, Math.min(chartData.length, Math.round(currentSpan * factor)));
+    if (nextSpan === currentSpan) return;
+
+    const anchorIndex = safeStart + pointerRatio * (currentSpan - 1);
+    let startIndex = Math.round(anchorIndex - pointerRatio * (nextSpan - 1));
+    startIndex = Math.max(0, Math.min(chartData.length - nextSpan, startIndex));
+    setZoomRange({ startIndex, endIndex: startIndex + nextSpan - 1 });
+  }
 
   return (
     <div>
@@ -142,11 +179,15 @@ export default function RankHistoryTimeline({ playerId }: { playerId: string }) 
             <span className="text-slate-500">{points.length} rank snapshots</span>
             {current && <span className="flex items-center gap-2 font-semibold text-slate-200"><img src={rankEmblemUrl(current.tier)} alt="" className="size-7 object-contain"/>{rankLabel(current)} <span className="font-normal text-slate-500">· {current.lp} LP</span></span>}
           </div>
-          <div className="h-[270px] w-full">
+          <div className="mb-2 flex items-center justify-between text-[10px] text-slate-500">
+            <span>Scroll over the chart to zoom around your cursor</span>
+            <button type="button" onClick={() => setZoomRange({ startIndex: 0, endIndex: Math.max(0, chartData.length - 1) })} className="rounded-md px-2 py-1 text-slate-400 hover:bg-white/5 hover:text-slate-200">Reset view</button>
+          </div>
+          <div className="h-[320px] w-full cursor-crosshair" onWheel={handleTimelineWheel} onWheelCapture={(event) => event.stopPropagation()}>
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={chartData} margin={{ top: 8, right: 12, bottom: 4, left: 28 }}>
                 <CartesianGrid stroke="rgba(255,255,255,0.07)" strokeDasharray="3 4" />
-                <XAxis dataKey="date" tickFormatter={(value) => new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(new Date(value))} minTickGap={32} tick={{ fill: "#64748b", fontSize: 10 }} axisLine={false} tickLine={false}/>
+                <XAxis dataKey="date" tickFormatter={(value) => new Intl.DateTimeFormat("en", { ...tickDateFormat, timeZone: "Europe/Paris" }).format(new Date(value))} minTickGap={visibleHours <= 48 ? 52 : 32} tick={{ fill: "#64748b", fontSize: 10 }} axisLine={false} tickLine={false}/>
                 <YAxis yAxisId="rank" type="number" domain={[0, 40]} ticks={axisTicks} interval={0} width={66} tick={<RankAxisTick/>} axisLine={false} tickLine={false}/>
                 <YAxis yAxisId="games" orientation="right" hide domain={["dataMin - 2", "dataMax + 2"]}/>
                 <Tooltip content={<HistoryTooltip/>} cursor={{ stroke: "rgba(251,191,36,0.25)", strokeDasharray: "3 3" }}/>
@@ -154,8 +195,14 @@ export default function RankHistoryTimeline({ playerId }: { playerId: string }) 
                 <Bar yAxisId="games" dataKey="winsDelta" stackId="activity" fill="#34a879" fillOpacity={0.45} barSize={7} isAnimationActive={false}/>
                 <Bar yAxisId="games" dataKey="lossesDelta" stackId="activity" fill="#d66b72" fillOpacity={0.4} barSize={7} isAnimationActive={false}/>
                 <Line yAxisId="rank" type="stepAfter" dataKey="score" stroke="#f2b35e" strokeWidth={2.5} dot={false} activeDot={{ r: 5, fill: "#fde2a7", stroke: "#f2b35e", strokeWidth: 1.5 }} isAnimationActive={false}/>
+                {chartData.length > 1 && <Brush dataKey="date" height={24} travellerWidth={8} startIndex={safeStart} endIndex={safeEnd} onChange={(range) => {
+                  if (range?.startIndex != null && range?.endIndex != null) setZoomRange({ startIndex: range.startIndex, endIndex: range.endIndex });
+                }} tickFormatter={(value) => new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "Europe/Paris" }).format(new Date(value))} stroke="#64748b" fill="#171b28" />}
               </ComposedChart>
             </ResponsiveContainer>
+          </div>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-3 text-[10px] text-slate-500">
+            <span>{visibleStart && visibleEnd ? `${formatDate(visibleStart)} — ${formatDate(visibleEnd)}` : "Full time range"}{visibleHours <= 48 ? " · hourly detail" : ""}</span>
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-white/5 pt-3 text-[10px] text-slate-500">
             <div className="flex items-center gap-3"><span className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-amber-300"/> Rank</span><span className="flex items-center gap-1.5"><span className="size-2 rounded-sm bg-emerald-400/70"/> Wins between snapshots</span><span className="flex items-center gap-1.5"><span className="size-2 rounded-sm bg-rose-400/70"/> Losses between snapshots</span></div>

@@ -42,6 +42,7 @@ export default function Leaderboard({ adminMode = false }: { adminMode?: boolean
   const [adminSecret, setAdminSecret] = useState("");
   const [gameName, setGameName] = useState("");
   const [tagLine, setTagLine] = useState("");
+  const [platform, setPlatform] = useState("euw1");
   const [adminMessage, setAdminMessage] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -140,7 +141,7 @@ export default function Leaderboard({ adminMode = false }: { adminMode?: boolean
       const response = await fetch("/api/admin/players", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gameName, tagLine }),
+        body: JSON.stringify({ gameName, tagLine, platform }),
       });
       const result = await response.json();
       if (!response.ok) {
@@ -150,6 +151,7 @@ export default function Leaderboard({ adminMode = false }: { adminMode?: boolean
       setAdminMessage(`Added ${result.player.game_name}#${result.player.tag_line}. Click Sync now to fetch their rank.`);
       setGameName("");
       setTagLine("");
+      setPlatform("euw1");
       await refresh();
     } catch (err) {
       setAdminMessage(err instanceof Error ? err.message : "Something went wrong.");
@@ -212,7 +214,7 @@ export default function Leaderboard({ adminMode = false }: { adminMode?: boolean
       <div className="flex items-center justify-between border-t border-white/10 bg-black/10 px-5 py-3"><span className="text-xs text-slate-600">Official Riot ranked data</span>{adminMode && <button onClick={() => setAdminOpen((open) => !open)} className="inline-flex items-center gap-1.5 text-xs text-slate-500 transition hover:text-amber-200"><Shield size={13}/> Admin</button>}</div>
     </div>
     {adminMode && adminOpen && <div className="mt-5 rounded-2xl border border-amber-300/20 bg-[#11141d] p-5">
-      {!isAdmin ? <><h2 className="mb-1 font-bold">Admin access</h2><p className="mb-4 text-xs text-slate-500">Sign in through the separate administrator page to manage competition players.</p><Link href="/admin/signin" className="inline-flex rounded-lg bg-amber-300 px-4 py-2.5 text-sm font-bold text-black">Admin sign in</Link></> : <><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold">Manage players</h2><p className="mt-1 text-xs text-slate-500">Add players, remove participants, or manually synchronize. Historical snapshots are preserved when removing players.</p></div><button type="button" onClick={() => void logout()} className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5"><LogOut size={13}/> End session</button></div><form onSubmit={addPlayer} className="grid gap-3 sm:grid-cols-[1fr_160px_auto]"><input required value={gameName} onChange={(e) => setGameName(e.target.value)} placeholder="Game name" className="rounded-lg border border-white/10 bg-black/20 px-3 py-2.5 text-sm outline-none focus:border-amber-300/50"/><input required value={tagLine} onChange={(e) => setTagLine(e.target.value)} placeholder="Tagline" className="rounded-lg border border-white/10 bg-black/20 px-3 py-2.5 text-sm outline-none focus:border-amber-300/50"/><button disabled={adding} className="rounded-lg bg-amber-300 px-4 py-2.5 text-sm font-bold text-black transition hover:bg-amber-200 disabled:opacity-50">{adding ? "Adding…" : "Add player"}</button></form><button type="button" onClick={() => void syncNow()} disabled={syncing} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-amber-300/30 px-4 py-2.5 text-sm font-semibold text-amber-200 hover:bg-amber-300/10 disabled:opacity-50"><RefreshCw size={14} className={syncing ? "animate-spin" : ""}/>{syncing ? "Syncing…" : "Sync now"}</button></>}
+      {!isAdmin ? <><h2 className="mb-1 font-bold">Admin access</h2><p className="mb-4 text-xs text-slate-500">Sign in through the separate administrator page to manage competition players.</p><Link href="/admin/signin" className="inline-flex rounded-lg bg-amber-300 px-4 py-2.5 text-sm font-bold text-black">Admin sign in</Link></> : <><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold">Manage players</h2><p className="mt-1 text-xs text-slate-500">Add players, remove participants, or manually synchronize. Historical snapshots are preserved when removing players.</p></div><button type="button" onClick={() => void logout()} className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5"><LogOut size={13}/> End session</button></div><form onSubmit={addPlayer} className="grid gap-3 sm:grid-cols-[1fr_160px_150px_auto]"><input required value={gameName} onChange={(e) => setGameName(e.target.value)} placeholder="Game name" className="rounded-lg border border-white/10 bg-black/20 px-3 py-2.5 text-sm outline-none focus:border-amber-300/50"/><input required value={tagLine} onChange={(e) => setTagLine(e.target.value)} placeholder="Tagline" className="rounded-lg border border-white/10 bg-black/20 px-3 py-2.5 text-sm outline-none focus:border-amber-300/50"/><select value={platform} onChange={(e) => setPlatform(e.target.value)} aria-label="Player region" className="rounded-lg border border-white/10 bg-[#171b28] px-3 py-2.5 text-sm text-slate-200 outline-none focus:border-amber-300/50"><option value="euw1">EUW</option><option value="eun1">EUNE</option><option value="na1">NA</option><option value="br1">BR</option><option value="la1">LAN</option><option value="la2">LAS</option><option value="kr">KR</option><option value="jp1">JP</option><option value="oc1">OCE</option><option value="tr1">TR</option><option value="ru">RU</option></select><button disabled={adding} className="rounded-lg bg-amber-300 px-4 py-2.5 text-sm font-bold text-black transition hover:bg-amber-200 disabled:opacity-50">{adding ? "Adding…" : "Add player"}</button></form><button type="button" onClick={() => void syncNow()} disabled={syncing} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-amber-300/30 px-4 py-2.5 text-sm font-semibold text-amber-200 hover:bg-amber-300/10 disabled:opacity-50"><RefreshCw size={14} className={syncing ? "animate-spin" : ""}/>{syncing ? "Syncing…" : "Sync now"}</button></>}
       {adminMessage && <p role="status" className="mt-3 text-xs text-slate-300">{adminMessage}</p>}
     </div>}
     <LPHistory players={players.map(({ player_id, game_name, tag_line }) => ({ player_id, game_name, tag_line }))} />

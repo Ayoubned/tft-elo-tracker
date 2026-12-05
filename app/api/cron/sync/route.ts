@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
 
   const { data: members, error: membersError } = await supabase
     .from("competition_players")
-    .select("player_id, players!inner(id,puuid,active)")
+    .select("player_id, players!inner(id,puuid,active,platform)")
     .eq("competition_id", competition.id)
     .eq("players.active", true);
   if (membersError) return NextResponse.json({ error: "Could not load players." }, { status: 500 });
@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
     if (!player) continue;
     try {
         try {
-          const profileIconId = await getSummonerProfileIconId(player.puuid);
+          const profileIconId = await getSummonerProfileIconId(player.puuid, player.platform);
           if (profileIconId != null) {
             const { error: iconError } = await supabase.from("players")
               .update({ profile_icon_id: profileIconId }).eq("id", player.id);
@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
         } catch (iconError) {
           console.warn(`Could not refresh profile icon for player ${player.id}:`, iconError);
         }
-        const rank = await getTftRank(player.puuid);
+        const rank = await getTftRank(player.puuid, player.platform);
       if (!rank) { unchangedOrUnranked++; continue; }
       const { data: latest, error: latestError } = await supabase.from("rank_snapshots")
         .select("tier,division,league_points,wins,losses")

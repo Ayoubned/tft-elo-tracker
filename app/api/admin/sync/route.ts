@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
 
     const { data: members, error: membersError } = await supabase
       .from("competition_players")
-      .select("player_id, players!inner(id,puuid,active)")
+      .select("player_id, players!inner(id,puuid,active,platform)")
       .eq("competition_id", competition.id)
       .eq("players.active", true);
 
@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
 
       try {
           try {
-          const profileIconId = await getSummonerProfileIconId(player.puuid);
+          const profileIconId = await getSummonerProfileIconId(player.puuid, player.platform);
           if (profileIconId != null) {
             const { error: iconError } = await supabase.from("players")
               .update({ profile_icon_id: profileIconId }).eq("id", player.id);
@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
         } catch (iconError) {
           console.warn(`Could not refresh profile icon for player ${player.id}:`, iconError);
         }
-        const rank = await getTftRank(player.puuid);
+        const rank = await getTftRank(player.puuid, player.platform);
         if (!rank) {
           unranked++;
           continue;
