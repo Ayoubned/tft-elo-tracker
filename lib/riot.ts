@@ -218,10 +218,19 @@ export async function getTftMatchHistory(puuid: string, platform: RiotPlatform, 
     );
     matches.push(...batchMatches);
   }
+  // Filter EACH match using the RAW Riot IDs before mapping/formatting.
+  // A page can straddle the set boundary: keep every Set 19 match in that
+  // page, but never let older-set matches enter the profile or its analysis.
+  // Pagination remains available while this page contains current-set data;
+  // the next request will turn it off once Riot returns a page with none.
+  const currentSetRawId = /(?:^|_)DA_.+19$/i;
   const results = matches
     .map((match) => {
       const participant = match.info.participants.find((item) => item.puuid === puuid);
       if (!participant) return null;
+      const hasCurrentSetIds = (participant.units ?? []).some((unit) => currentSetRawId.test(unit.character_id))
+        || (participant.traits ?? []).some((trait) => currentSetRawId.test(trait.name));
+      if (!hasCurrentSetIds) return null;
       return {
         matchId: match.metadata.match_id,
         playedAt: new Date(match.info.game_datetime).toISOString(),
@@ -253,12 +262,14 @@ export async function getTftMatchHistory(puuid: string, platform: RiotPlatform, 
         })),
       };
     })
-    .filter((match): match is NonNullable<typeof match> => match !== null)
-    .sort((a, b) => new Date(b.playedAt).getTime() - new Date(a.playedAt).getTime());
+    .filter((match): match is NonNullable<typeof match> => match !== null);
 
   return {
     matches: results,
     nextStart: safeStart + matchIds.length,
-    hasMore: matchIds.length === safeCount,
+    // If this page contains at least one current-set match, allow the user
+    // to request the next page. A page with zero current-set matches ends
+    // pagination, preventing endless loading through previous sets.
+    hasMore: results.length > 0 && matchIds.length === safeCount,
   };
 }
