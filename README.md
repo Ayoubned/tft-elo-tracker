@@ -8,7 +8,7 @@ A small Next.js + Supabase app for a private Teamfight Tactics ranked leaderboar
 - Tailwind CSS
 - Supabase PostgreSQL
 - Riot Games API
-- GitHub Actions scheduler (30-minute schedule)
+- Supabase Cron scheduler (30-minute schedule)
 
 ## 1. Create the Supabase database
 
@@ -45,22 +45,22 @@ Open **Admin** on the leaderboard and enter `ADMIN_SECRET` once. The server crea
 
 Use **End session** when finished. Add-player, remove-player, and manual-sync API routes require a valid admin session. The scheduled cron route remains separately protected by `CRON_SECRET`.
 
-## 5. Configure automatic sync
+## 5. Configure automatic sync with Supabase Cron
 
-This starter uses GitHub Actions to call the protected sync endpoint every 30 minutes. This keeps the 30-minute schedule compatible with Vercel Hobby hosting, whose native Cron Jobs only support daily schedules.
+Automatic rank sync is scheduled by Supabase, not GitHub Actions. Supabase Cron calls the existing protected Vercel endpoint every 30 minutes. This keeps the scheduler independent from whether anyone has the website open.
 
-In the GitHub repository, open **Settings → Secrets and variables → Actions** and add:
+1. In Supabase, open **Database → Extensions** and enable `pg_cron`, `pg_net`, and `supabase_vault` (Vault may already be enabled).
+2. Open **SQL Editor** and use `supabase/cron/setup.sql`.
+3. Replace the two placeholder values in that file before running it:
+   - `YOUR_VERCEL_APP_URL`: the production URL, without a trailing slash.
+   - `YOUR_CRON_SECRET`: exactly the same value as `CRON_SECRET` in Vercel.
+4. Confirm `CRON_SECRET` is configured in Vercel Project Settings → Environment Variables for Production, then redeploy if you changed it.
+5. In Supabase, open **Integrations → Cron** (or inspect `cron.job`) and confirm `tft-rank-sync` is scheduled with `*/30 * * * *`.
+6. Check **Cron → Runs** after the next interval. The job calls `/api/cron/sync`; the endpoint returns the sync result.
 
-- `APP_URL`: your deployed Vercel URL, e.g. `https://your-app.vercel.app`
-- `CRON_SECRET`: the same value configured in Vercel
+The secret is stored in Supabase Vault, not in the SQL job definition. Do not put the secret in frontend code or commit it to Git.
 
-The workflow is in `.github/workflows/riot-sync.yml`. You can also run it manually from the Actions tab. GitHub scheduled workflows can be delayed, so 30 minutes is the target cadence, not a guaranteed exact execution time.
-
-For a manual first sync, call `GET /api/cron/sync` with header:
-
-```text
-Authorization: Bearer YOUR_CRON_SECRET
-```
+The Admin page's manual sync remains available. No GitHub Actions repository secrets or scheduled workflow are required.
 
 ## 6. Deploy to Vercel
 
@@ -78,7 +78,7 @@ Authorization: Bearer YOUR_CRON_SECRET
 | `RIOT_API_KEY` | Server-only Riot API key |
 | `RIOT_PLATFORM_ROUTING` | `euw1` for EUW |
 | `RIOT_REGIONAL_ROUTING` | `europe` for Riot ID lookup |
-| `CRON_SECRET` | Protects scheduled sync route; also add as GitHub Actions secret |
+| `CRON_SECRET` | Protects scheduled sync route; store securely in Supabase Vault for scheduled sync |
 | `ADMIN_SECRET` | Admin sign-in code and signing key for the 8-hour session cookie |
 | `NEXT_PUBLIC_COMPETITION_NAME` | Display name |
 
