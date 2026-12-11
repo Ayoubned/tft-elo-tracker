@@ -152,3 +152,31 @@ Player profiles request up to 100 recent TFT matches from Riot. Riot returns few
 ### Match history champion and trait artwork
 
 Match history now resolves unit portraits and trait icons from the current TFT Data Dragon static data. The server caches the version and champion/trait manifests for one day, then includes the matching image URLs in each match response. The profile shows champion portraits and trait icons instead of relying on plain text labels. If Riot's static data does not contain an asset, the UI keeps a small text fallback. No new environment variables or database migration are required.
+
+
+## Migrate stored Riot PUUIDs to a new API key
+
+Riot PUUIDs are encrypted per Riot developer application. If the database contains PUUIDs fetched with an older Development API key, they may return `400 Exception decrypting` when used with a different Personal API key.
+
+The migration script resolves each existing player's Riot ID again through Account-V1 using the currently configured `RIOT_API_KEY`, then updates only that player's `players.puuid` value. It does **not** delete or recreate players and does not change player IDs, Riot IDs, regions, competition memberships, rank snapshots, or Pick'ems data.
+
+1. Update `RIOT_API_KEY` in your local `.env.local` to the new Personal API key. Keep the Supabase URL and service-role key configured too.
+2. Open a terminal in the project folder and run a dry run:
+
+   ```bash
+   npm install
+   npm run migrate:puuids
+   ```
+
+3. Review the output. `WOULD UPDATE` means the script resolved a new PUUID but did not write it. `FAILED` identifies Riot IDs or API requests that need attention.
+4. If the results look correct, apply the updates:
+
+   ```bash
+   npm run migrate:puuids -- --apply
+   ```
+
+5. After it completes, redeploy the app with the same Personal API key. Run a manual sync from Admin.
+
+The script processes every row in `players`, including players no longer in the active competition, so their profile and historical records remain usable. It waits between requests to stay below the Personal API rate limit. It is safe to rerun: already-migrated PUUIDs are left unchanged, and failed rows are not modified.
+
+**Important:** Do not upload or commit `.env.local`. The script reads it locally and does not print API keys or full PUUIDs.

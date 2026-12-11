@@ -9,13 +9,13 @@
 -- protected endpoint. Do not commit real secrets to Git.
 
 select vault.create_secret(
-  'https://YOUR_VERCEL_APP_URL',
+  'https://tft-elo-tracker.vercel.app/',
   'riot_sync_app_url',
   'Production URL for the TFT Friends Ladder Vercel app'
 );
 
 select vault.create_secret(
-  'YOUR_CRON_SECRET',
+  'TFTCron@set19',
   'riot_sync_cron_secret',
   'Bearer secret used by the protected TFT rank sync endpoint'
 );
