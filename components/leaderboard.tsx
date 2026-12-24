@@ -15,9 +15,9 @@ type Payload = { competition: { id: string; name: string; set_name: string } | n
 type SyncResult = { updated: number; unchanged: number; unranked: number; failed: number; error?: string };
 
 const tierColor: Record<string, string> = {
-  IRON: "text-slate-400", BRONZE: "text-orange-700", SILVER: "text-slate-300",
-  GOLD: "text-amber-300", PLATINUM: "text-cyan-300", EMERALD: "text-emerald-300",
-  DIAMOND: "text-sky-300", MASTER: "text-fuchsia-300", GRANDMASTER: "text-rose-300", CHALLENGER: "text-yellow-200",
+  IRON: "text-slate-400", BRONZE: "text-orange-900", SILVER: "text-slate-300",
+  GOLD: "text-amber-300", PLATINUM: "text-cyan-500", EMERALD: "text-emerald-300",
+  DIAMOND: "text-sky-600", MASTER: "text-fuchsia-400", GRANDMASTER: "text-rose-600", CHALLENGER: "text-yellow-200",
 };
 
 function rankName(player: Player) {
